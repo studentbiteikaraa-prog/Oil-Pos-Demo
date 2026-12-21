@@ -601,7 +601,7 @@ export async function provisionVendorDatabase(vendor: VendorRecord): Promise<voi
     const dbPath = getVendorSqlitePath(vendor);
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     const ddlPath = path.join(__dirname, '..', '..', 'prisma', 'tenant_init_sqlite.sql');
-    const ddl = fs.readFileSync(ddlPath, 'utf8');
+    const ddl = fs.readFileSync(ddlPath, 'utf8').replace(/^\uFEFF/, '');
     const db = new Database(dbPath);
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
@@ -612,7 +612,7 @@ export async function provisionVendorDatabase(vendor: VendorRecord): Promise<voi
 
   // PostgreSQL schema or dedicated DB URL (prefer unpooled/direct URL for DDL)
   const ddlPath = path.join(__dirname, '..', '..', 'prisma', 'tenant_init_postgres.sql');
-  const ddl = fs.readFileSync(ddlPath, 'utf8');
+  const ddl = fs.readFileSync(ddlPath, 'utf8').replace(/^\uFEFF/, '');
   const rawConnUrl =
     vendor.dbType === 'postgres_url'
       ? (process.env[vendor.dbTarget] || '').trim()
