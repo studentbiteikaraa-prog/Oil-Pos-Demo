@@ -1,0 +1,2 @@
+# Oil Traders POS & ERP Demo
+Multi-vendor demo environment. Each vendor workspace is isolated.

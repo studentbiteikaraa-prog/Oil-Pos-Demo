@@ -1,0 +1,403 @@
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import {
+  Shield, Plus, RefreshCw, Power, Database, Users, Package,
+  ShoppingCart, DollarSign, LogOut, CheckCircle, AlertCircle, X
+} from 'lucide-react';
+
+interface VendorItem {
+  id: string;
+  slug: string;
+  name: string;
+  urduName: string;
+  phone: string;
+  address: string;
+  email: string;
+  invoicePrefix: string;
+  purchasePrefix: string;
+  dbType: string;
+  dbTarget: string;
+  isActive: boolean;
+  stats?: {
+    products: number;
+    customers: number;
+    sales: number;
+    expenses: number;
+  };
+  dbError?: string;
+}
+
+export const SuperAdminDashboard: React.FC = () => {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const [vendors, setVendors] = useState<VendorItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+
+  const [form, setForm] = useState({
+    name: '',
+    slug: '',
+    urduName: '',
+    phone: '',
+    address: '',
+    adminUsername: '',
+    adminPassword: '',
+  });
+
+  const loadVendors = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.get('/platform/vendors');
+      setVendors(res.data?.vendors || []);
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Failed to load vendors');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadVendors();
+  }, []);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    setBusyId('create');
+    try {
+      const res = await api.post('/platform/vendors', form);
+      setMessage(res.data?.message || 'Vendor created successfully!');
+      setShowCreate(false);
+      setForm({ name: '', slug: '', urduName: '', phone: '', address: '', adminUsername: '', adminPassword: '' });
+      await loadVendors();
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Failed to create vendor');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleActive = async (v: VendorItem) => {
+    setError('');
+    setMessage('');
+    setBusyId(v.id);
+    try {
+      await api.patch(`/platform/vendors/${v.id}`, { isActive: !v.isActive });
+      setMessage(`Vendor '${v.name}' is now ${!v.isActive ? 'ENABLED' : 'DISABLED'}.`);
+      await loadVendors();
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Failed to update vendor status');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleResetDemo = async (v: VendorItem) => {
+    if (!window.confirm(`Reset ALL demo data for "${v.name}"?\n\nThis wipes and re-seeds ONLY "${v.name}"'s isolated database. Other vendors are NOT affected.`)) {
+      return;
+    }
+    setError('');
+    setMessage('');
+    setBusyId(v.id);
+    try {
+      const res = await api.post(`/platform/vendors/${v.id}/reset-demo`);
+      setMessage(res.data?.message || `Demo data reset for ${v.name}.`);
+      await loadVendors();
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Failed to reset vendor demo data');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
+  return (
+    <div style={{ minHeight: '100dvh', backgroundColor: '#f1f5f9', paddingBottom: '48px' }}>
+      {/* Top Bar */}
+      <header style={{
+        backgroundColor: '#0f172a',
+        color: '#ffffff',
+        padding: '16px 24px',
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '12px',
+        boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{
+            width: '40px',
+            height: '40px',
+            borderRadius: '10px',
+            background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}>
+            <Shield size={22} color="#0f172a" />
+          </div>
+          <div>
+            <div style={{ fontWeight: 800, fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              Nexura Super-Admin
+              <span style={{
+                backgroundColor: '#f59e0b',
+                color: '#0f172a',
+                fontSize: '0.65rem',
+                fontWeight: 900,
+                padding: '2px 8px',
+                borderRadius: '999px'
+              }}>DEMO PLATFORM</span>
+            </div>
+            <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
+              Multi-Vendor Isolation Control • Signed in as {user?.username}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button
+            className="btn btn-primary"
+            onClick={() => setShowCreate(true)}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Plus size={16} /> Add Vendor
+          </button>
+          <button
+            className="btn"
+            onClick={loadVendors}
+            style={{ backgroundColor: '#1e293b', color: '#f8fafc', border: '1px solid #334155', display: 'flex', alignItems: 'center', gap: '6px' }}
+          >
+            <RefreshCw size={15} /> Refresh
+          </button>
+          <button
+            className="btn"
+            onClick={handleLogout}
+            style={{ backgroundColor: '#dc2626', color: '#ffffff', display: 'flex', alignItems: 'center', gap: '6px' }}
+          >
+            <LogOut size={15} /> Logout
+          </button>
+        </div>
+      </header>
+
+      <main style={{ maxWidth: '1200px', margin: '0 auto', padding: '24px 16px' }}>
+        {error && (
+          <div style={{
+            backgroundColor: '#fee2e2', border: '1px solid #fecaca', color: '#991b1b',
+            padding: '12px 16px', borderRadius: '10px', marginBottom: '16px',
+            display: 'flex', alignItems: 'center', gap: '8px'
+          }}>
+            <AlertCircle size={18} /> <span>{error}</span>
+          </div>
+        )}
+        {message && (
+          <div style={{
+            backgroundColor: '#dcfce7', border: '1px solid #bbf7d0', color: '#166534',
+            padding: '12px 16px', borderRadius: '10px', marginBottom: '16px',
+            display: 'flex', alignItems: 'center', gap: '8px'
+          }}>
+            <CheckCircle size={18} /> <span>{message}</span>
+          </div>
+        )}
+
+        <div style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+          gap: '18px'
+        }}>
+          {loading ? (
+            <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '48px', color: '#64748b' }}>
+              Loading isolated vendor workspaces...
+            </div>
+          ) : vendors.length === 0 ? (
+            <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '48px', color: '#64748b' }}>
+              No vendors configured yet. Click "Add Vendor" to provision one.
+            </div>
+          ) : vendors.map((v) => (
+            <div key={v.id} style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              padding: '20px',
+              boxShadow: '0 2px 10px rgba(15, 23, 42, 0.08)',
+              border: v.isActive ? '1px solid #e2e8f0' : '2px solid #fca5a5',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>{v.name}</h2>
+                  {v.urduName && <div style={{ fontSize: '0.85rem', color: '#d97706', fontWeight: 700 }}>{v.urduName}</div>}
+                  <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
+                    Slug: <code>{v.slug}</code> • Prefix: <code>{v.invoicePrefix}</code>
+                  </div>
+                </div>
+                <span style={{
+                  fontSize: '0.7rem',
+                  fontWeight: 800,
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  backgroundColor: v.isActive ? '#dcfce7' : '#fee2e2',
+                  color: v.isActive ? '#166534' : '#991b1b'
+                }}>
+                  {v.isActive ? 'ACTIVE' : 'DISABLED'}
+                </span>
+              </div>
+
+              <div style={{
+                backgroundColor: '#f8fafc',
+                borderRadius: '8px',
+                padding: '10px 12px',
+                fontSize: '0.78rem',
+                color: '#334155',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                border: '1px solid #e2e8f0'
+              }}>
+                <Database size={15} color="#0284c7" />
+                <span style={{ wordBreak: 'break-all' }}>
+                  <strong>{v.dbType}:</strong> {v.dbTarget}
+                </span>
+              </div>
+
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, 1fr)',
+                gap: '8px',
+                textAlign: 'center'
+              }}>
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '8px', padding: '8px 4px' }}>
+                  <Package size={14} color="#6366f1" style={{ margin: '0 auto 2px' }} />
+                  <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{v.stats?.products ?? 0}</div>
+                  <div style={{ fontSize: '0.65rem', color: '#64748b' }}>Items</div>
+                </div>
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '8px', padding: '8px 4px' }}>
+                  <Users size={14} color="#0ea5e9" style={{ margin: '0 auto 2px' }} />
+                  <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{v.stats?.customers ?? 0}</div>
+                  <div style={{ fontSize: '0.65rem', color: '#64748b' }}>Cust.</div>
+                </div>
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '8px', padding: '8px 4px' }}>
+                  <ShoppingCart size={14} color="#10b981" style={{ margin: '0 auto 2px' }} />
+                  <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{v.stats?.sales ?? 0}</div>
+                  <div style={{ fontSize: '0.65rem', color: '#64748b' }}>Sales</div>
+                </div>
+                <div style={{ backgroundColor: '#f8fafc', borderRadius: '8px', padding: '8px 4px' }}>
+                  <DollarSign size={14} color="#ef4444" style={{ margin: '0 auto 2px' }} />
+                  <div style={{ fontWeight: 800, fontSize: '0.95rem' }}>{v.stats?.expenses ?? 0}</div>
+                  <div style={{ fontSize: '0.65rem', color: '#64748b' }}>Exp.</div>
+                </div>
+              </div>
+
+              <div style={{ fontSize: '0.78rem', color: '#475569' }}>
+                <div><strong>Phone:</strong> {v.phone || '—'}</div>
+                <div><strong>Address:</strong> {v.address || '—'}</div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', marginTop: 'auto', flexWrap: 'wrap' }}>
+                <button
+                  className="btn"
+                  disabled={busyId === v.id}
+                  onClick={() => handleToggleActive(v)}
+                  style={{
+                    flex: 1,
+                    backgroundColor: v.isActive ? '#fef2f2' : '#f0fdf4',
+                    color: v.isActive ? '#b91c1c' : '#15803d',
+                    border: `1px solid ${v.isActive ? '#fecaca' : '#bbf7d0'}`,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                    fontSize: '0.8rem', padding: '8px 10px'
+                  }}
+                >
+                  <Power size={14} /> {v.isActive ? 'Disable' : 'Enable'}
+                </button>
+                <button
+                  className="btn"
+                  disabled={busyId === v.id}
+                  onClick={() => handleResetDemo(v)}
+                  style={{
+                    flex: 1,
+                    backgroundColor: '#fffbeb',
+                    color: '#b45309',
+                    border: '1px solid #fde68a',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                    fontSize: '0.8rem', padding: '8px 10px'
+                  }}
+                >
+                  <RefreshCw size={14} /> Reset Demo
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </main>
+
+      {/* Create Vendor Modal */}
+      {showCreate && (
+        <div style={{
+          position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 1000
+        }}>
+          <div style={{
+            backgroundColor: '#ffffff', borderRadius: '16px', width: '100%', maxWidth: '480px',
+            maxHeight: '90vh', overflowY: 'auto', padding: '24px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h3 style={{ margin: 0, fontWeight: 800 }}>Create Isolated Demo Vendor</h3>
+              <button onClick={() => setShowCreate(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label className="form-label">Business Name *</label>
+                <input className="form-control" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. City Oil Traders" />
+              </div>
+              <div>
+                <label className="form-label">Slug (lowercase, no spaces) *</label>
+                <input className="form-control" required value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} placeholder="e.g. city_oil" />
+              </div>
+              <div>
+                <label className="form-label">Urdu Name (optional)</label>
+                <input className="form-control" value={form.urduName} onChange={(e) => setForm({ ...form, urduName: e.target.value })} placeholder="سٹی آئل ٹریڈرز" />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label className="form-label">Phone</label>
+                  <input className="form-control" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="0300-0000000" />
+                </div>
+                <div>
+                  <label className="form-label">Address</label>
+                  <input className="form-control" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="City Market" />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label className="form-label">Vendor Admin Username</label>
+                  <input className="form-control" value={form.adminUsername} onChange={(e) => setForm({ ...form, adminUsername: e.target.value })} placeholder="auto: <slug>_admin" />
+                </div>
+                <div>
+                  <label className="form-label">Vendor Admin Password</label>
+                  <input type="text" className="form-control" value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} placeholder="min 6 chars" />
+                </div>
+              </div>
+              <button className="btn btn-primary" type="submit" disabled={busyId === 'create'} style={{ marginTop: '8px', width: '100%', justifyContent: 'center' }}>
+                {busyId === 'create' ? 'Provisioning isolated DB...' : 'Create Vendor & Seed Demo Data'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
