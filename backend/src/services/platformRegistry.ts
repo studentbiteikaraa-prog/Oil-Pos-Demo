@@ -5,6 +5,44 @@ import bcrypt from 'bcryptjs';
 import Database from 'better-sqlite3';
 import { Pool } from 'pg';
 import { PrismaClient as SqliteClient } from '@prisma/client';
+import { getJwtSecret } from '../utils/security';
+
+export interface VendorCredentialsHint {
+  adminUsername: string;
+  adminPassword: string;
+  cashierUsername: string;
+  cashierPassword: string;
+}
+
+const getCredsKey = (): Buffer => {
+  return crypto.createHash('sha256').update(getJwtSecret()).digest();
+};
+
+export function encryptDemoPassword(plain?: string | null): string {
+  if (!plain || !plain.trim()) return '';
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getCredsKey(), iv);
+  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+export function decryptDemoPassword(payload?: string | null): string {
+  if (!payload || !payload.includes(':')) return '';
+  try {
+    const [ivHex, tagHex, encHex] = payload.split(':');
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      getCredsKey(),
+      Buffer.from(ivHex, 'hex')
+    );
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    const dec = Buffer.concat([decipher.update(Buffer.from(encHex, 'hex')), decipher.final()]);
+    return dec.toString('utf8');
+  } catch {
+    return '';
+  }
+}
 
 export interface PlatformAdminRecord {
   id: string;
@@ -160,6 +198,14 @@ export async function initPlatformRegistry(): Promise<void> {
       );
       CREATE INDEX IF NOT EXISTS idx_vendor_user_identifier ON "${schema}".vendor_user_index(identifier);
     `);
+    // Idempotent column migration for demo credentials viewing/editing in Super-Admin panel
+    await pool.query(`
+      ALTER TABLE "${schema}".vendors
+        ADD COLUMN IF NOT EXISTS admin_username TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS admin_password_enc TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS cashier_username TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS cashier_password_enc TEXT NOT NULL DEFAULT '';
+    `);
   } else {
     const db = getSqliteRegistry();
     db.exec(`
@@ -196,9 +242,81 @@ export async function initPlatformRegistry(): Promise<void> {
       );
       CREATE INDEX IF NOT EXISTS idx_vendor_user_identifier ON vendor_user_index(identifier);
     `);
+    const cols = db.prepare(`PRAGMA table_info(vendors)`).all() as Array<{ name: string }>;
+    const existing = new Set(cols.map((c) => c.name));
+    for (const col of ['admin_username', 'admin_password_enc', 'cashier_username', 'cashier_password_enc']) {
+      if (!existing.has(col)) {
+        db.exec(`ALTER TABLE vendors ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`);
+      }
+    }
   }
 
   state.registryInitialized = true;
+}
+
+export async function saveVendorCredentialsHint(
+  vendorId: string,
+  creds: Partial<VendorCredentialsHint>
+): Promise<void> {
+  await initPlatformRegistry();
+  const sets: string[] = [];
+  const vals: any[] = [];
+  if (creds.adminUsername !== undefined) {
+    sets.push('admin_username');
+    vals.push(creds.adminUsername.trim());
+  }
+  if (creds.adminPassword !== undefined && creds.adminPassword.trim()) {
+    sets.push('admin_password_enc');
+    vals.push(encryptDemoPassword(creds.adminPassword.trim()));
+  }
+  if (creds.cashierUsername !== undefined) {
+    sets.push('cashier_username');
+    vals.push(creds.cashierUsername.trim());
+  }
+  if (creds.cashierPassword !== undefined && creds.cashierPassword.trim()) {
+    sets.push('cashier_password_enc');
+    vals.push(encryptDemoPassword(creds.cashierPassword.trim()));
+  }
+  if (sets.length === 0) return;
+
+  if (isPostgresMode()) {
+    const schema = getPlatformSchema();
+    const assignments = sets.map((col, idx) => `${col} = $${idx + 1}`).join(', ');
+    await getPgRegistry().query(
+      `UPDATE "${schema}".vendors SET ${assignments}, updated_at = NOW() WHERE id = $${vals.length + 1}`,
+      [...vals, vendorId]
+    );
+  } else {
+    const assignments = sets.map((col) => `${col} = ?`).join(', ');
+    getSqliteRegistry()
+      .prepare(`UPDATE vendors SET ${assignments}, updated_at = ? WHERE id = ?`)
+      .run(...vals, new Date().toISOString(), vendorId);
+  }
+}
+
+export async function getVendorCredentialsHint(vendorId: string): Promise<VendorCredentialsHint> {
+  await initPlatformRegistry();
+  let row: any = null;
+  if (isPostgresMode()) {
+    const schema = getPlatformSchema();
+    const res = await getPgRegistry().query(
+      `SELECT admin_username, admin_password_enc, cashier_username, cashier_password_enc FROM "${schema}".vendors WHERE id = $1 LIMIT 1`,
+      [vendorId]
+    );
+    row = res.rows[0] || null;
+  } else {
+    row = getSqliteRegistry()
+      .prepare(
+        `SELECT admin_username, admin_password_enc, cashier_username, cashier_password_enc FROM vendors WHERE id = ? LIMIT 1`
+      )
+      .get(vendorId);
+  }
+  return {
+    adminUsername: row?.admin_username || '',
+    adminPassword: decryptDemoPassword(row?.admin_password_enc),
+    cashierUsername: row?.cashier_username || '',
+    cashierPassword: decryptDemoPassword(row?.cashier_password_enc),
+  };
 }
 
 const mapVendorRow = (r: any): VendorRecord => ({

@@ -4,8 +4,16 @@ import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import {
   Shield, Plus, RefreshCw, Power, Database, Users, Package,
-  ShoppingCart, DollarSign, LogOut, CheckCircle, AlertCircle, X
+  ShoppingCart, DollarSign, LogOut, CheckCircle, AlertCircle, X,
+  KeyRound, Eye, EyeOff, Copy
 } from 'lucide-react';
+
+interface VendorCredentials {
+  adminUsername: string;
+  adminPassword: string;
+  cashierUsername: string;
+  cashierPassword: string;
+}
 
 interface VendorItem {
   id: string;
@@ -26,6 +34,7 @@ interface VendorItem {
     sales: number;
     expenses: number;
   };
+  credentials?: VendorCredentials;
   dbError?: string;
 }
 
@@ -38,6 +47,15 @@ export const SuperAdminDashboard: React.FC = () => {
   const [message, setMessage] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  const [editingVendor, setEditingVendor] = useState<VendorItem | null>(null);
+  const [credForm, setCredForm] = useState({
+    adminUsername: '',
+    adminPassword: '',
+    cashierUsername: '',
+    cashierPassword: '',
+  });
 
   const [form, setForm] = useState({
     name: '',
@@ -77,6 +95,7 @@ export const SuperAdminDashboard: React.FC = () => {
       const res = await api.post('/platform/vendors', form);
       setMessage(res.data?.message || 'Vendor created successfully!');
       setShowCreate(false);
+      setSlugTouched(false);
       setForm({
         name: '',
         slug: '',
@@ -94,6 +113,54 @@ export const SuperAdminDashboard: React.FC = () => {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const openEditCreds = (v: VendorItem) => {
+    setEditingVendor(v);
+    setCredForm({
+      adminUsername: v.credentials?.adminUsername || `${v.slug}_admin`,
+      adminPassword: v.credentials?.adminPassword || '',
+      cashierUsername: v.credentials?.cashierUsername || `${v.slug}_cashier`,
+      cashierPassword: v.credentials?.cashierPassword || '',
+    });
+    setError('');
+    setMessage('');
+  };
+
+  const handleSaveCreds = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingVendor) return;
+    setError('');
+    setMessage('');
+    setBusyId(`creds-${editingVendor.id}`);
+    try {
+      const payload: Record<string, string> = {};
+      if (credForm.adminUsername.trim()) payload.adminUsername = credForm.adminUsername.trim();
+      if (credForm.adminPassword.trim()) payload.adminPassword = credForm.adminPassword.trim();
+      if (credForm.cashierUsername.trim()) payload.cashierUsername = credForm.cashierUsername.trim();
+      if (credForm.cashierPassword.trim()) payload.cashierPassword = credForm.cashierPassword.trim();
+
+      const res = await api.patch(`/platform/vendors/${editingVendor.id}/credentials`, payload);
+      setMessage(res.data?.message || `Logins updated for ${editingVendor.name}.`);
+      setEditingVendor(null);
+      await loadVendors();
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Failed to update credentials');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const copyVendorCreds = (v: VendorItem) => {
+    const c = v.credentials;
+    if (!c) return;
+    const text =
+      `${v.name} — Demo Login\n` +
+      `Link: ${window.location.origin}/login\n` +
+      `Admin: ${c.adminUsername} / ${c.adminPassword || '(set new password)'}\n` +
+      `Cashier: ${c.cashierUsername} / ${c.cashierPassword || '(set new password)'}`;
+    navigator.clipboard?.writeText(text);
+    setMessage(`Copied login details for '${v.name}'!`);
   };
 
   const handleToggleActive = async (v: VendorItem) => {
@@ -317,7 +384,74 @@ export const SuperAdminDashboard: React.FC = () => {
                 <div><strong>Address:</strong> {v.address || '—'}</div>
               </div>
 
+              {/* Demo Credentials Viewer */}
+              <div style={{
+                backgroundColor: '#f1f5f9',
+                borderRadius: '10px',
+                padding: '10px 12px',
+                border: '1px solid #e2e8f0',
+                fontSize: '0.78rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                    <KeyRound size={13} color="#0284c7" /> Demo Logins
+                  </span>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setRevealedIds((prev) => ({ ...prev, [v.id]: !prev[v.id] }))}
+                      title={revealedIds[v.id] ? 'Hide passwords' : 'Show passwords'}
+                      style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#334155', padding: '2px' }}
+                    >
+                      {revealedIds[v.id] ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyVendorCreds(v)}
+                      title="Copy login details"
+                      style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#0284c7', padding: '2px' }}
+                    >
+                      <Copy size={14} />
+                    </button>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#334155' }}>
+                  <span><strong>Admin:</strong> <code>{v.credentials?.adminUsername || '—'}</code></span>
+                  <code style={{ color: v.credentials?.adminPassword ? '#0f172a' : '#94a3b8' }}>
+                    {v.credentials?.adminPassword
+                      ? (revealedIds[v.id] ? v.credentials.adminPassword : '••••••••')
+                      : '(not saved)'}
+                  </code>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#334155' }}>
+                  <span><strong>Cashier:</strong> <code>{v.credentials?.cashierUsername || '—'}</code></span>
+                  <code style={{ color: v.credentials?.cashierPassword ? '#0f172a' : '#94a3b8' }}>
+                    {v.credentials?.cashierPassword
+                      ? (revealedIds[v.id] ? v.credentials.cashierPassword : '••••••••')
+                      : '(not saved)'}
+                  </code>
+                </div>
+              </div>
+
               <div style={{ display: 'flex', gap: '8px', marginTop: 'auto', flexWrap: 'wrap' }}>
+                <button
+                  className="btn"
+                  disabled={busyId === v.id}
+                  onClick={() => openEditCreds(v)}
+                  style={{
+                    flex: 1,
+                    backgroundColor: '#eff6ff',
+                    color: '#1d4ed8',
+                    border: '1px solid #bfdbfe',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                    fontSize: '0.8rem', padding: '8px 10px'
+                  }}
+                >
+                  <KeyRound size={14} /> Edit Logins
+                </button>
                 <button
                   className="btn"
                   disabled={busyId === v.id}
@@ -373,11 +507,35 @@ export const SuperAdminDashboard: React.FC = () => {
             <form onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
                 <label className="form-label">Business Name *</label>
-                <input className="form-control" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. City Oil Traders" />
+                <input
+                  className="form-control"
+                  required
+                  value={form.name}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setForm((prev) => ({
+                      ...prev,
+                      name: nextName,
+                      slug: slugTouched
+                        ? prev.slug
+                        : nextName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28),
+                    }));
+                  }}
+                  placeholder="e.g. City Oil Traders"
+                />
               </div>
               <div>
-                <label className="form-label">Slug (lowercase, no spaces) *</label>
-                <input className="form-control" required value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') })} placeholder="e.g. city_oil" />
+                <label className="form-label">Unique Shop ID (Slug — not city name) *</label>
+                <input
+                  className="form-control"
+                  required
+                  value={form.slug}
+                  onChange={(e) => {
+                    setSlugTouched(true);
+                    setForm({ ...form, slug: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '') });
+                  }}
+                  placeholder="e.g. butt_autos"
+                />
               </div>
               <div>
                 <label className="form-label">Urdu Name (optional)</label>
@@ -415,6 +573,85 @@ export const SuperAdminDashboard: React.FC = () => {
               </div>
               <button className="btn btn-primary" type="submit" disabled={busyId === 'create'} style={{ marginTop: '8px', width: '100%', justifyContent: 'center' }}>
                 {busyId === 'create' ? 'Provisioning isolated DB...' : 'Create Vendor & Seed Demo Data'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Vendor Credentials Modal */}
+      {editingVendor && (
+        <div style={{
+          position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 1000
+        }}>
+          <div style={{
+            backgroundColor: '#ffffff', borderRadius: '16px', width: '100%', maxWidth: '460px',
+            maxHeight: '90vh', overflowY: 'auto', padding: '24px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontWeight: 800 }}>Edit Logins — {editingVendor.name}</h3>
+              <button onClick={() => setEditingVendor(null)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+            <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: '#64748b' }}>
+              View current credentials or enter a new username/password below (min 6 chars for password). Leave password blank to keep existing password.
+            </p>
+            <form onSubmit={handleSaveCreds} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label className="form-label">Admin Username</label>
+                  <input
+                    className="form-control"
+                    required
+                    minLength={2}
+                    value={credForm.adminUsername}
+                    onChange={(e) => setCredForm({ ...credForm, adminUsername: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Admin Password</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    minLength={6}
+                    value={credForm.adminPassword}
+                    onChange={(e) => setCredForm({ ...credForm, adminPassword: e.target.value })}
+                    placeholder="leave blank to keep"
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label className="form-label">Cashier Username</label>
+                  <input
+                    className="form-control"
+                    required
+                    minLength={2}
+                    value={credForm.cashierUsername}
+                    onChange={(e) => setCredForm({ ...credForm, cashierUsername: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Cashier Password</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    minLength={6}
+                    value={credForm.cashierPassword}
+                    onChange={(e) => setCredForm({ ...credForm, cashierPassword: e.target.value })}
+                    placeholder="leave blank to keep"
+                  />
+                </div>
+              </div>
+              <button
+                className="btn btn-primary"
+                type="submit"
+                disabled={busyId === `creds-${editingVendor.id}`}
+                style={{ marginTop: '8px', width: '100%', justifyContent: 'center' }}
+              >
+                {busyId === `creds-${editingVendor.id}` ? 'Updating logins...' : 'Save Updated Logins'}
               </button>
             </form>
           </div>
