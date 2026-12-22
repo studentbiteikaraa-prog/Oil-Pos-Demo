@@ -47,6 +47,8 @@ export const SuperAdminDashboard: React.FC = () => {
     address: '',
     adminUsername: '',
     adminPassword: '',
+    cashierUsername: '',
+    cashierPassword: '',
   });
 
   const loadVendors = async () => {
@@ -75,7 +77,17 @@ export const SuperAdminDashboard: React.FC = () => {
       const res = await api.post('/platform/vendors', form);
       setMessage(res.data?.message || 'Vendor created successfully!');
       setShowCreate(false);
-      setForm({ name: '', slug: '', urduName: '', phone: '', address: '', adminUsername: '', adminPassword: '' });
+      setForm({
+        name: '',
+        slug: '',
+        urduName: '',
+        phone: '',
+        address: '',
+        adminUsername: '',
+        adminPassword: '',
+        cashierUsername: '',
+        cashierPassword: '',
+      });
       await loadVendors();
     } catch (err: any) {
       setError(err.response?.data?.message || 'Failed to create vendor');
@@ -387,8 +399,18 @@ export const SuperAdminDashboard: React.FC = () => {
                   <input className="form-control" value={form.adminUsername} onChange={(e) => setForm({ ...form, adminUsername: e.target.value })} placeholder="auto: <slug>_admin" />
                 </div>
                 <div>
-                  <label className="form-label">Vendor Admin Password</label>
-                  <input type="text" className="form-control" value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} placeholder="min 6 chars" />
+                  <label className="form-label">Vendor Admin Password *</label>
+                  <input type="text" required minLength={6} className="form-control" value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} placeholder="min 6 chars" />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label className="form-label">Vendor Cashier Username</label>
+                  <input className="form-control" value={form.cashierUsername} onChange={(e) => setForm({ ...form, cashierUsername: e.target.value })} placeholder="auto: <slug>_cashier" />
+                </div>
+                <div>
+                  <label className="form-label">Vendor Cashier Password *</label>
+                  <input type="text" required minLength={6} className="form-control" value={form.cashierPassword} onChange={(e) => setForm({ ...form, cashierPassword: e.target.value })} placeholder="min 6 chars" />
                 </div>
               </div>
               <button className="btn btn-primary" type="submit" disabled={busyId === 'create'} style={{ marginTop: '8px', width: '100%', justifyContent: 'center' }}>

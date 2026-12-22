@@ -24,9 +24,9 @@ const createVendorSchema = z.object({
   invoicePrefix: z.string().optional(),
   purchasePrefix: z.string().optional(),
   adminUsername: z.string().min(3).max(50).optional(),
-  adminPassword: z.string().min(6).max(100).optional(),
+  adminPassword: z.string().min(6).max(100),
   cashierUsername: z.string().min(3).max(50).optional(),
-  cashierPassword: z.string().min(6).max(100).optional(),
+  cashierPassword: z.string().min(6).max(100),
   dbUrlEnvKey: z.string().optional(),
 });
 
@@ -90,7 +90,11 @@ export const createVendor = async (req: AuthenticatedRequest, res: Response): Pr
   try {
     const parsed = createVendorSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, message: 'Invalid vendor payload', errors: parsed.error.flatten() });
+      res.status(400).json({
+        success: false,
+        message: 'Invalid vendor payload. Admin and Cashier passwords (min 6 chars each) are required.',
+        errors: parsed.error.flatten(),
+      });
       return;
     }
 
