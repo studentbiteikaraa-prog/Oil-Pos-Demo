@@ -1,7 +1,10 @@
 import { Response } from 'express';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { AuthenticatedRequest, clearUserAuthCache } from '../middlewares/auth';
+import { getJwtSecret } from '../utils/security';
+import { Role } from '../types/enums';
 import {
   listVendors,
   getVendorById,
@@ -12,6 +15,8 @@ import {
   getVendorCredentialsHint,
   clearVendorUserIndex,
   indexVendorUserIdentifier,
+  findPlatformAdminById,
+  updatePlatformAdminCredentials,
 } from '../services/platformRegistry';
 import { seedVendorDatabase, resetVendorDemoDatabase } from '../services/demoSeedService';
 import { clearProductsCache } from './productController';
@@ -316,5 +321,86 @@ export const updateVendorCredentials = async (req: AuthenticatedRequest, res: Re
   } catch (error: any) {
     console.error('updateVendorCredentials error:', error);
     res.status(500).json({ success: false, message: error?.message || 'Failed to update vendor credentials' });
+  }
+};
+
+const updateSelfCredsSchema = z.object({
+  currentPassword: z.string().min(1, 'Current password is required'),
+  newUsername: z.string().min(2).max(50).optional(),
+  newPassword: z.string().min(6).max(100).optional(),
+});
+
+export const updateMySuperAdminCredentials = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    if (!req.user?.isSuperAdmin) {
+      res.status(403).json({ success: false, message: 'Forbidden: Super-Admin only' });
+      return;
+    }
+
+    const parsed = updateSelfCredsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        message: 'Current password is required. New username must be 2+ chars and new password 6+ chars.',
+        errors: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    const { currentPassword, newUsername, newPassword } = parsed.data;
+    if (!newUsername && !newPassword) {
+      res.status(400).json({ success: false, message: 'Enter a new username or new password to update.' });
+      return;
+    }
+
+    const admin = await findPlatformAdminById(req.user.id);
+    if (!admin) {
+      res.status(404).json({ success: false, message: 'Super-Admin account not found' });
+      return;
+    }
+
+    const match = await bcrypt.compare(currentPassword, admin.passwordHash);
+    if (!match) {
+      res.status(400).json({ success: false, message: 'Current password does not match.' });
+      return;
+    }
+
+    const updated = await updatePlatformAdminCredentials(admin.id, {
+      username: newUsername?.trim(),
+      password: newPassword?.trim(),
+    });
+
+    const userPayload = {
+      id: updated.id,
+      username: updated.username,
+      fullName: updated.fullName,
+      role: Role.SUPER_ADMIN,
+      isSuperAdmin: true,
+      vendorId: null,
+      vendorSlug: null,
+      vendorName: 'Nexura Platform Admin',
+      permissions: [],
+    };
+
+    const token = jwt.sign(
+      {
+        id: updated.id,
+        username: updated.username,
+        role: Role.SUPER_ADMIN,
+        isSuperAdmin: true,
+      },
+      getJwtSecret(),
+      { expiresIn: '24h' }
+    );
+
+    res.json({
+      success: true,
+      message: `Super-Admin login updated! (Username: ${updated.username})`,
+      token,
+      user: userPayload,
+    });
+  } catch (error: any) {
+    console.error('updateMySuperAdminCredentials error:', error);
+    res.status(400).json({ success: false, message: error?.message || 'Failed to update Super-Admin login' });
   }
 };

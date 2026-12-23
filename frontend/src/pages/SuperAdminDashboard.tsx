@@ -39,7 +39,7 @@ interface VendorItem {
 }
 
 export const SuperAdminDashboard: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user, login, logout } = useAuth();
   const navigate = useNavigate();
   const [vendors, setVendors] = useState<VendorItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +47,13 @@ export const SuperAdminDashboard: React.FC = () => {
   const [message, setMessage] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [showSelfCreds, setShowSelfCreds] = useState(false);
+  const [selfForm, setSelfForm] = useState({
+    currentPassword: '',
+    newUsername: '',
+    newPassword: '',
+    confirmPassword: '',
+  });
   const [slugTouched, setSlugTouched] = useState(false);
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [editingVendor, setEditingVendor] = useState<VendorItem | null>(null);
@@ -201,6 +208,50 @@ export const SuperAdminDashboard: React.FC = () => {
     navigate('/login');
   };
 
+  const openSelfCreds = () => {
+    setSelfForm({
+      currentPassword: '',
+      newUsername: user?.username || '',
+      newPassword: '',
+      confirmPassword: '',
+    });
+    setError('');
+    setMessage('');
+    setShowSelfCreds(true);
+  };
+
+  const handleSaveSelfCreds = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    if (selfForm.newPassword && selfForm.newPassword !== selfForm.confirmPassword) {
+      setError('New password and confirm password do not match.');
+      return;
+    }
+    setBusyId('self-creds');
+    try {
+      const payload: Record<string, string> = {
+        currentPassword: selfForm.currentPassword,
+      };
+      if (selfForm.newUsername.trim() && selfForm.newUsername.trim().toLowerCase() !== (user?.username || '').toLowerCase()) {
+        payload.newUsername = selfForm.newUsername.trim();
+      }
+      if (selfForm.newPassword.trim()) {
+        payload.newPassword = selfForm.newPassword.trim();
+      }
+      const res = await api.patch('/platform/me/credentials', payload);
+      if (res.data?.token && res.data?.user) {
+        login(res.data.token, res.data.user, null);
+      }
+      setMessage(res.data?.message || 'Super-Admin login updated successfully!');
+      setShowSelfCreds(false);
+    } catch (err: any) {
+      setError(err.response?.data?.message || 'Failed to update Super-Admin login');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div style={{ minHeight: '100dvh', backgroundColor: '#f1f5f9', paddingBottom: '48px' }}>
       {/* Top Bar */}
@@ -252,6 +303,13 @@ export const SuperAdminDashboard: React.FC = () => {
             style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
           >
             <Plus size={16} /> Add Vendor
+          </button>
+          <button
+            className="btn"
+            onClick={openSelfCreds}
+            style={{ backgroundColor: '#1e293b', color: '#fbbf24', border: '1px solid #475569', display: 'flex', alignItems: 'center', gap: '6px' }}
+          >
+            <KeyRound size={15} /> My Login
           </button>
           <button
             className="btn"
@@ -652,6 +710,82 @@ export const SuperAdminDashboard: React.FC = () => {
                 style={{ marginTop: '8px', width: '100%', justifyContent: 'center' }}
               >
                 {busyId === `creds-${editingVendor.id}` ? 'Updating logins...' : 'Save Updated Logins'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Super-Admin Own Login Settings Modal */}
+      {showSelfCreds && (
+        <div style={{
+          position: 'fixed', inset: 0, backgroundColor: 'rgba(15, 23, 42, 0.6)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 1000
+        }}>
+          <div style={{
+            backgroundColor: '#ffffff', borderRadius: '16px', width: '100%', maxWidth: '430px',
+            maxHeight: '90vh', overflowY: 'auto', padding: '24px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontWeight: 800 }}>Change Super-Admin Login</h3>
+              <button onClick={() => setShowSelfCreds(false)} style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+            <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: '#64748b' }}>
+              Update your own Super-Admin username and/or password. Enter your current password to confirm.
+            </p>
+            <form onSubmit={handleSaveSelfCreds} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label className="form-label">Current Password *</label>
+                <input
+                  type="password"
+                  className="form-control"
+                  required
+                  value={selfForm.currentPassword}
+                  onChange={(e) => setSelfForm({ ...selfForm, currentPassword: e.target.value })}
+                  placeholder="Enter current password"
+                />
+              </div>
+              <div>
+                <label className="form-label">New Username</label>
+                <input
+                  className="form-control"
+                  minLength={2}
+                  value={selfForm.newUsername}
+                  onChange={(e) => setSelfForm({ ...selfForm, newUsername: e.target.value })}
+                  placeholder="e.g. admin"
+                />
+              </div>
+              <div>
+                <label className="form-label">New Password (leave blank to keep current)</label>
+                <input
+                  type="password"
+                  className="form-control"
+                  minLength={6}
+                  value={selfForm.newPassword}
+                  onChange={(e) => setSelfForm({ ...selfForm, newPassword: e.target.value })}
+                  placeholder="min 6 chars"
+                />
+              </div>
+              <div>
+                <label className="form-label">Confirm New Password</label>
+                <input
+                  type="password"
+                  className="form-control"
+                  minLength={6}
+                  value={selfForm.confirmPassword}
+                  onChange={(e) => setSelfForm({ ...selfForm, confirmPassword: e.target.value })}
+                  placeholder="re-enter new password"
+                />
+              </div>
+              <button
+                className="btn btn-primary"
+                type="submit"
+                disabled={busyId === 'self-creds'}
+                style={{ marginTop: '8px', width: '100%', justifyContent: 'center' }}
+              >
+                {busyId === 'self-creds' ? 'Updating...' : 'Save Super-Admin Login'}
               </button>
             </form>
           </div>

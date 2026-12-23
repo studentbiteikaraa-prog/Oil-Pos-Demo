@@ -428,6 +428,41 @@ export async function upsertPlatformAdmin(input: {
   };
 }
 
+export async function updatePlatformAdminCredentials(
+  id: string,
+  input: { username?: string; password?: string }
+): Promise<PlatformAdminRecord> {
+  await initPlatformRegistry();
+  const existing = await findPlatformAdminById(id);
+  if (!existing) {
+    throw new Error('Super-Admin account not found');
+  }
+
+  const nextUsername = input.username ? input.username.trim().toLowerCase() : existing.username;
+  if (nextUsername !== existing.username) {
+    const taken = await findPlatformAdminByUsername(nextUsername);
+    if (taken && taken.id !== id) {
+      throw new Error(`Username '${nextUsername}' is already in use.`);
+    }
+  }
+
+  const nextHash = input.password ? await bcrypt.hash(input.password, 10) : existing.passwordHash;
+
+  if (isPostgresMode()) {
+    const schema = getPlatformSchema();
+    await getPgRegistry().query(
+      `UPDATE "${schema}".platform_admins SET username = $1, password_hash = $2 WHERE id = $3`,
+      [nextUsername, nextHash, id]
+    );
+  } else {
+    getSqliteRegistry()
+      .prepare(`UPDATE platform_admins SET username = ?, password_hash = ? WHERE id = ?`)
+      .run(nextUsername, nextHash, id);
+  }
+
+  return { ...existing, username: nextUsername, passwordHash: nextHash };
+}
+
 export async function listVendors(): Promise<VendorRecord[]> {
   await initPlatformRegistry();
   if (isPostgresMode()) {

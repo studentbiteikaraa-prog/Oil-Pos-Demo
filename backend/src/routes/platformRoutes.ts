@@ -1,6 +1,13 @@
 import { Router } from 'express';
 import { authenticate, requireSuperAdmin } from '../middlewares/auth';
-import { getVendors, createVendor, updateVendor, resetVendorDemo, updateVendorCredentials } from '../controllers/platformController';
+import {
+  getVendors,
+  createVendor,
+  updateVendor,
+  resetVendorDemo,
+  updateVendorCredentials,
+  updateMySuperAdminCredentials,
+} from '../controllers/platformController';
 
 const router = Router();
 
@@ -8,6 +15,7 @@ const router = Router();
 // Vendor users (ADMIN, CASHIER, OPERATOR, SALESMAN) are strictly rejected with 403.
 router.use(authenticate, requireSuperAdmin);
 
+router.patch('/me/credentials', updateMySuperAdminCredentials);
 router.get('/vendors', getVendors);
 router.post('/vendors', createVendor);
 router.patch('/vendors/:id', updateVendor);
