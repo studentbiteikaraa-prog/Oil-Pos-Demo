@@ -5,8 +5,22 @@ import { useAuth } from '../context/AuthContext';
 import {
   Shield, Plus, RefreshCw, Power, Database, Users, Package,
   ShoppingCart, DollarSign, LogOut, CheckCircle, AlertCircle, X,
-  KeyRound, Eye, EyeOff, Copy
+  KeyRound, Eye, EyeOff, Copy, Activity
 } from 'lucide-react';
+
+interface ActivityLogItem {
+  id: string;
+  vendorId: string | null;
+  vendorName: string;
+  username: string;
+  userRole: string;
+  action: string;
+  method: string;
+  path: string;
+  summary: string;
+  ipAddress: string;
+  createdAt: string;
+}
 
 interface VendorCredentials {
   adminUsername: string;
@@ -42,6 +56,9 @@ export const SuperAdminDashboard: React.FC = () => {
   const { user, login, logout } = useAuth();
   const navigate = useNavigate();
   const [vendors, setVendors] = useState<VendorItem[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLogItem[]>([]);
+  const [activityVendorFilter, setActivityVendorFilter] = useState('');
+  const [activityLoading, setActivityLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -89,8 +106,28 @@ export const SuperAdminDashboard: React.FC = () => {
     }
   };
 
+  const loadActivity = async (vendorFilter?: string) => {
+    setActivityLoading(true);
+    try {
+      const f = vendorFilter !== undefined ? vendorFilter : activityVendorFilter;
+      const qs = f ? `?vendorId=${encodeURIComponent(f)}&limit=80` : '?limit=80';
+      const res = await api.get(`/platform/activity${qs}`);
+      setActivityLogs(res.data?.logs || []);
+    } catch {
+      // non-fatal
+    } finally {
+      setActivityLoading(false);
+    }
+  };
+
   useEffect(() => {
     loadVendors();
+    loadActivity('');
+    const timer = setInterval(() => {
+      loadActivity();
+    }, 30000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -544,6 +581,126 @@ export const SuperAdminDashboard: React.FC = () => {
             </div>
           ))}
         </div>
+
+        {/* Live Vendor Activity Feed */}
+        <section style={{
+          marginTop: '28px',
+          backgroundColor: '#ffffff',
+          borderRadius: '14px',
+          padding: '20px',
+          boxShadow: '0 2px 10px rgba(15, 23, 42, 0.08)',
+          border: '1px solid #e2e8f0'
+        }}>
+          <div style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            marginBottom: '14px'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Activity size={18} color="#0284c7" />
+              <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                Live Vendor Activity
+              </h2>
+              <span style={{ fontSize: '0.72rem', color: '#64748b' }}>(auto-refreshes every 30s)</span>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <select
+                className="form-control"
+                value={activityVendorFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setActivityVendorFilter(val);
+                  loadActivity(val);
+                }}
+                style={{ width: 'auto', minWidth: '160px', padding: '6px 10px', fontSize: '0.82rem' }}
+              >
+                <option value="">All Vendors</option>
+                {vendors.map((v) => (
+                  <option key={v.id} value={v.id}>{v.name}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => loadActivity()}
+                disabled={activityLoading}
+                style={{
+                  backgroundColor: '#f1f5f9',
+                  color: '#0f172a',
+                  border: '1px solid #cbd5e1',
+                  display: 'flex', alignItems: 'center', gap: '6px',
+                  fontSize: '0.8rem', padding: '6px 12px'
+                }}
+              >
+                <RefreshCw size={13} /> {activityLoading ? 'Loading...' : 'Refresh'}
+              </button>
+            </div>
+          </div>
+
+          {activityLogs.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '24px', color: '#64748b', fontSize: '0.85rem' }}>
+              No activity recorded yet. Logins and vendor actions (sales, products, expenses, etc.) will appear here live.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f8fafc', textAlign: 'left', color: '#475569', borderBottom: '1px solid #e2e8f0' }}>
+                    <th style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>Time</th>
+                    <th style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>Shop / Vendor</th>
+                    <th style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>User</th>
+                    <th style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>Action</th>
+                    <th style={{ padding: '8px 10px' }}>Details</th>
+                    <th style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>IP</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activityLogs.map((log) => {
+                    const isLogin = log.action === 'LOGIN';
+                    const isDelete = log.action.startsWith('DELETE');
+                    const badgeBg = isLogin ? '#dcfce7' : isDelete ? '#fee2e2' : '#dbeafe';
+                    const badgeColor = isLogin ? '#166534' : isDelete ? '#991b1b' : '#1e40af';
+                    return (
+                      <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', color: '#64748b' }}>
+                          {new Date(log.createdAt).toLocaleString()}
+                        </td>
+                        <td style={{ padding: '8px 10px', fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                          {log.vendorName || '—'}
+                        </td>
+                        <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                          <code>{log.username || '—'}</code>{' '}
+                          {log.userRole && <span style={{ color: '#64748b', fontSize: '0.72rem' }}>({log.userRole})</span>}
+                        </td>
+                        <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
+                          <span style={{
+                            backgroundColor: badgeBg,
+                            color: badgeColor,
+                            fontWeight: 800,
+                            fontSize: '0.68rem',
+                            padding: '2px 8px',
+                            borderRadius: '999px'
+                          }}>
+                            {log.action}
+                          </span>
+                        </td>
+                        <td style={{ padding: '8px 10px', color: '#334155' }}>
+                          {log.summary || log.path}
+                        </td>
+                        <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', color: '#94a3b8', fontSize: '0.75rem' }}>
+                          {log.ipAddress || '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </main>
 
       {/* Create Vendor Modal */}

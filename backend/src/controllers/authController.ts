@@ -17,6 +17,7 @@ import {
   indexVendorUserIdentifier,
   upsertPlatformAdmin,
   findPlatformAdminById,
+  logVendorActivity,
 } from '../services/platformRegistry';
 
 const loginSchema = z.object({
@@ -188,6 +189,18 @@ export const login = async (req: Request, res: Response): Promise<void> => {
           });
         }
       );
+
+      void logVendorActivity({
+        vendorId: vendor.id,
+        vendorName: setting?.companyName || vendor.name,
+        username: user.username,
+        userRole: user.role,
+        action: 'LOGIN',
+        method: 'POST',
+        path: '/api/auth/login',
+        summary: `Logged in as ${user.role}`,
+        ipAddress: req.ip || '',
+      });
 
       res.json({
         success: true,

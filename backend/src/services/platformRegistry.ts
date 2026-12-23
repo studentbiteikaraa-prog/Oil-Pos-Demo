@@ -206,6 +206,23 @@ export async function initPlatformRegistry(): Promise<void> {
         ADD COLUMN IF NOT EXISTS cashier_username TEXT NOT NULL DEFAULT '',
         ADD COLUMN IF NOT EXISTS cashier_password_enc TEXT NOT NULL DEFAULT '';
     `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS "${schema}".vendor_activity_logs (
+        id TEXT PRIMARY KEY,
+        vendor_id TEXT,
+        vendor_name TEXT NOT NULL DEFAULT '',
+        username TEXT NOT NULL DEFAULT '',
+        user_role TEXT NOT NULL DEFAULT '',
+        action TEXT NOT NULL,
+        method TEXT NOT NULL DEFAULT '',
+        path TEXT NOT NULL DEFAULT '',
+        summary TEXT NOT NULL DEFAULT '',
+        ip_address TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_vendor_activity_created ON "${schema}".vendor_activity_logs(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_vendor_activity_vendor ON "${schema}".vendor_activity_logs(vendor_id, created_at DESC);
+    `);
   } else {
     const db = getSqliteRegistry();
     db.exec(`
@@ -249,9 +266,137 @@ export async function initPlatformRegistry(): Promise<void> {
         db.exec(`ALTER TABLE vendors ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`);
       }
     }
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS vendor_activity_logs (
+        id TEXT PRIMARY KEY,
+        vendor_id TEXT,
+        vendor_name TEXT NOT NULL DEFAULT '',
+        username TEXT NOT NULL DEFAULT '',
+        user_role TEXT NOT NULL DEFAULT '',
+        action TEXT NOT NULL,
+        method TEXT NOT NULL DEFAULT '',
+        path TEXT NOT NULL DEFAULT '',
+        summary TEXT NOT NULL DEFAULT '',
+        ip_address TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_vendor_activity_created ON vendor_activity_logs(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_vendor_activity_vendor ON vendor_activity_logs(vendor_id, created_at DESC);
+    `);
   }
 
   state.registryInitialized = true;
+}
+
+export interface VendorActivityEntry {
+  id: string;
+  vendorId: string | null;
+  vendorName: string;
+  username: string;
+  userRole: string;
+  action: string;
+  method: string;
+  path: string;
+  summary: string;
+  ipAddress: string;
+  createdAt: string;
+}
+
+export async function logVendorActivity(entry: {
+  vendorId?: string | null;
+  vendorName?: string;
+  username?: string;
+  userRole?: string;
+  action: string;
+  method?: string;
+  path?: string;
+  summary?: string;
+  ipAddress?: string;
+}): Promise<void> {
+  try {
+    await initPlatformRegistry();
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    const values = [
+      id,
+      entry.vendorId || null,
+      (entry.vendorName || '').slice(0, 120),
+      (entry.username || '').slice(0, 80),
+      (entry.userRole || '').slice(0, 40),
+      (entry.action || 'ACTION').slice(0, 60),
+      (entry.method || '').slice(0, 12),
+      (entry.path || '').slice(0, 200),
+      (entry.summary || '').slice(0, 240),
+      (entry.ipAddress || '').slice(0, 80),
+      now,
+    ];
+    if (isPostgresMode()) {
+      const schema = getPlatformSchema();
+      await getPgRegistry().query(
+        `INSERT INTO "${schema}".vendor_activity_logs
+          (id, vendor_id, vendor_name, username, user_role, action, method, path, summary, ip_address, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        values
+      );
+    } else {
+      getSqliteRegistry()
+        .prepare(
+          `INSERT INTO vendor_activity_logs
+            (id, vendor_id, vendor_name, username, user_role, action, method, path, summary, ip_address, created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+        )
+        .run(...values);
+    }
+  } catch (err) {
+    // Non-fatal: never interrupt normal user traffic if activity logging fails
+    console.error('logVendorActivity error:', err);
+  }
+}
+
+export async function getRecentVendorActivity(opts: {
+  vendorId?: string;
+  limit?: number;
+} = {}): Promise<VendorActivityEntry[]> {
+  await initPlatformRegistry();
+  const limit = Math.min(Math.max(Number(opts.limit) || 80, 1), 200);
+  const vendorId = opts.vendorId?.trim();
+
+  const mapRow = (r: any): VendorActivityEntry => ({
+    id: r.id,
+    vendorId: r.vendor_id || null,
+    vendorName: r.vendor_name || '',
+    username: r.username || '',
+    userRole: r.user_role || '',
+    action: r.action || '',
+    method: r.method || '',
+    path: r.path || '',
+    summary: r.summary || '',
+    ipAddress: r.ip_address || '',
+    createdAt: typeof r.created_at === 'string' ? r.created_at : new Date(r.created_at).toISOString(),
+  });
+
+  if (isPostgresMode()) {
+    const schema = getPlatformSchema();
+    const res = vendorId
+      ? await getPgRegistry().query(
+          `SELECT * FROM "${schema}".vendor_activity_logs WHERE vendor_id = $1 ORDER BY created_at DESC LIMIT $2`,
+          [vendorId, limit]
+        )
+      : await getPgRegistry().query(
+          `SELECT * FROM "${schema}".vendor_activity_logs ORDER BY created_at DESC LIMIT $1`,
+          [limit]
+        );
+    return res.rows.map(mapRow);
+  }
+
+  const rows = vendorId
+    ? getSqliteRegistry()
+        .prepare(`SELECT * FROM vendor_activity_logs WHERE vendor_id = ? ORDER BY created_at DESC LIMIT ?`)
+        .all(vendorId, limit)
+    : getSqliteRegistry()
+        .prepare(`SELECT * FROM vendor_activity_logs ORDER BY created_at DESC LIMIT ?`)
+        .all(limit);
+  return rows.map(mapRow);
 }
 
 export async function saveVendorCredentialsHint(

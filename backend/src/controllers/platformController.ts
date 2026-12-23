@@ -17,6 +17,7 @@ import {
   indexVendorUserIdentifier,
   findPlatformAdminById,
   updatePlatformAdminCredentials,
+  getRecentVendorActivity,
 } from '../services/platformRegistry';
 import { seedVendorDatabase, resetVendorDemoDatabase } from '../services/demoSeedService';
 import { clearProductsCache } from './productController';
@@ -402,5 +403,17 @@ export const updateMySuperAdminCredentials = async (req: AuthenticatedRequest, r
   } catch (error: any) {
     console.error('updateMySuperAdminCredentials error:', error);
     res.status(400).json({ success: false, message: error?.message || 'Failed to update Super-Admin login' });
+  }
+};
+
+export const getVendorActivity = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const vendorId = typeof req.query.vendorId === 'string' ? req.query.vendorId : undefined;
+    const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 80;
+    const logs = await getRecentVendorActivity({ vendorId, limit });
+    res.json({ success: true, logs });
+  } catch (error: any) {
+    console.error('getVendorActivity error:', error);
+    res.status(500).json({ success: false, message: error?.message || 'Failed to load activity logs' });
   }
 };
