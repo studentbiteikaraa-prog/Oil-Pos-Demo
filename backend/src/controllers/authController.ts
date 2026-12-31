@@ -59,49 +59,44 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     const secret = getJwtSecret();
 
     // 1. Check Nexura Super-Admin registry first
+    // NOTE: If password does NOT match Super-Admin, continue checking vendor accounts
+    // so a vendor whose username happens to be "Admin"/"admin" can still log in!
     const platformAdmin = await findPlatformAdminByUsername(identifier);
-    if (platformAdmin) {
-      if (!platformAdmin.isActive) {
-        res.status(403).json({ success: false, message: 'Super-admin account is disabled.' });
-        return;
-      }
+    if (platformAdmin && platformAdmin.isActive) {
       const match = await bcrypt.compare(password, platformAdmin.passwordHash);
-      if (!match) {
-        res.status(401).json({ success: false, message: 'Invalid username or password' });
+      if (match) {
+        const token = jwt.sign(
+          {
+            id: platformAdmin.id,
+            username: platformAdmin.username,
+            role: Role.SUPER_ADMIN,
+            isSuperAdmin: true,
+            vendorId: null,
+            vendorSlug: null,
+          },
+          secret,
+          { expiresIn: '7d' }
+        );
+
+        res.json({
+          success: true,
+          message: 'Super-admin login successful',
+          token,
+          user: {
+            id: platformAdmin.id,
+            username: platformAdmin.username,
+            fullName: platformAdmin.fullName,
+            role: Role.SUPER_ADMIN,
+            isSuperAdmin: true,
+            vendorId: null,
+            vendorSlug: null,
+            vendorName: 'Nexura Platform Admin',
+            permissions: [],
+          },
+          vendor: null,
+        });
         return;
       }
-
-      const token = jwt.sign(
-        {
-          id: platformAdmin.id,
-          username: platformAdmin.username,
-          role: Role.SUPER_ADMIN,
-          isSuperAdmin: true,
-          vendorId: null,
-          vendorSlug: null,
-        },
-        secret,
-        { expiresIn: '7d' }
-      );
-
-      res.json({
-        success: true,
-        message: 'Super-admin login successful',
-        token,
-        user: {
-          id: platformAdmin.id,
-          username: platformAdmin.username,
-          fullName: platformAdmin.fullName,
-          role: Role.SUPER_ADMIN,
-          isSuperAdmin: true,
-          vendorId: null,
-          vendorSlug: null,
-          vendorName: 'Nexura Platform Admin',
-          permissions: [],
-        },
-        vendor: null,
-      });
-      return;
     }
 
     // 2. Vendor User login — look up indexed vendors (never trust vendorId from browser!)
@@ -111,11 +106,18 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       candidateVendors = await listVendors();
     }
 
+    const useInsensitive = process.env.USE_POSTGRES === 'true';
+
     for (const vendor of candidateVendors) {
       const client = await getTenantPrismaClient(vendor);
       const user = await client.user.findFirst({
         where: {
-          OR: [{ username: identifier }, { phone: identifier }],
+          OR: [
+            useInsensitive
+              ? { username: { equals: identifier, mode: 'insensitive' } }
+              : { username: identifier },
+            { phone: identifier },
+          ],
         },
       });
 

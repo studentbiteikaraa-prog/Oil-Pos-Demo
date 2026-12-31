@@ -8,6 +8,7 @@ import {
   updateVendorCredentials,
   updateMySuperAdminCredentials,
   getVendorActivity,
+  getVendorOverview,
 } from '../controllers/platformController';
 
 const router = Router();
@@ -19,6 +20,7 @@ router.use(authenticate, requireSuperAdmin);
 router.patch('/me/credentials', updateMySuperAdminCredentials);
 router.get('/activity', getVendorActivity);
 router.get('/vendors', getVendors);
+router.get('/vendors/:id/overview', getVendorOverview);
 router.post('/vendors', createVendor);
 router.patch('/vendors/:id', updateVendor);
 router.patch('/vendors/:id/credentials', updateVendorCredentials);

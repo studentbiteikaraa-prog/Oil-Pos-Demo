@@ -417,3 +417,122 @@ export const getVendorActivity = async (req: AuthenticatedRequest, res: Response
     res.status(500).json({ success: false, message: error?.message || 'Failed to load activity logs' });
   }
 };
+
+export const getVendorOverview = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const vendor = await getVendorById(id);
+    if (!vendor) {
+      res.status(404).json({ success: false, message: 'Vendor not found' });
+      return;
+    }
+
+    const client = await getTenantPrismaClient(vendor);
+    const [products, customers, suppliers, sales, purchases, expenses, users, settings] = await Promise.all([
+      client.product.findMany({
+        take: 100,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          name: true,
+          sku: true,
+          brand: true,
+          purchasePrice: true,
+          salePrice: true,
+          currentStock: true,
+          minimumStockLevel: true,
+        },
+      }),
+      client.customer.findMany({
+        take: 100,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          shopName: true,
+          ownerName: true,
+          phone: true,
+          area: true,
+          currentBalance: true,
+        },
+      }),
+      client.supplier.findMany({
+        take: 100,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          companyName: true,
+          contactPerson: true,
+          phone: true,
+          currentBalance: true,
+        },
+      }),
+      client.sale.findMany({
+        take: 100,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          invoiceNumber: true,
+          totalAmount: true,
+          netAmount: true,
+          paidAmount: true,
+          dueAmount: true,
+          paymentMethod: true,
+          saleType: true,
+          status: true,
+          createdAt: true,
+          customer: { select: { shopName: true, ownerName: true } },
+        },
+      }),
+      client.purchase.findMany({
+        take: 100,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          invoiceNumber: true,
+          totalAmount: true,
+          paidAmount: true,
+          dueAmount: true,
+          createdAt: true,
+          supplier: { select: { companyName: true } },
+        },
+      }),
+      client.expense.findMany({
+        take: 100,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          category: true,
+          description: true,
+          amount: true,
+          paymentMethod: true,
+          createdAt: true,
+        },
+      }),
+      client.user.findMany({
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true,
+          username: true,
+          fullName: true,
+          phone: true,
+          role: true,
+          isActive: true,
+          createdAt: true,
+        },
+      }),
+      client.systemSetting.findFirst({
+        select: { companyName: true, urduCompanyName: true, phone: true, address: true, email: true, invoicePrefix: true },
+      }),
+    ]);
+
+    res.json({
+      success: true,
+      vendor,
+      settings,
+      data: { products, customers, suppliers, sales, purchases, expenses, users },
+    });
+  } catch (error: any) {
+    console.error('getVendorOverview error:', error);
+    res.status(500).json({ success: false, message: error?.message || 'Failed to load vendor overview' });
+  }
+};

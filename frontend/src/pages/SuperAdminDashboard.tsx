@@ -74,6 +74,10 @@ export const SuperAdminDashboard: React.FC = () => {
   const [slugTouched, setSlugTouched] = useState(false);
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [editingVendor, setEditingVendor] = useState<VendorItem | null>(null);
+  const [inspectVendor, setInspectVendor] = useState<VendorItem | null>(null);
+  const [inspectTab, setInspectTab] = useState<'products' | 'customers' | 'suppliers' | 'sales' | 'purchases' | 'expenses' | 'users'>('products');
+  const [inspectData, setInspectData] = useState<any>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
   const [credForm, setCredForm] = useState({
     adminUsername: '',
     adminPassword: '',
@@ -156,6 +160,23 @@ export const SuperAdminDashboard: React.FC = () => {
       setError(err.response?.data?.message || 'Failed to create vendor');
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const openVendorOverview = async (v: VendorItem) => {
+    setInspectVendor(v);
+    setInspectTab('products');
+    setInspectData(null);
+    setInspectLoading(true);
+    setError('');
+    try {
+      const res = await api.get(`/platform/vendors/${v.id}/overview`);
+      setInspectData(res.data?.data || null);
+    } catch (err: any) {
+      setError(err.response?.data?.message || `Failed to load data for ${v.name}`);
+      setInspectVendor(null);
+    } finally {
+      setInspectLoading(false);
     }
   };
 
@@ -532,6 +553,21 @@ export const SuperAdminDashboard: React.FC = () => {
               </div>
 
               <div style={{ display: 'flex', gap: '8px', marginTop: 'auto', flexWrap: 'wrap' }}>
+                <button
+                  className="btn"
+                  disabled={busyId === v.id}
+                  onClick={() => openVendorOverview(v)}
+                  style={{
+                    width: '100%',
+                    backgroundColor: '#102138',
+                    color: '#ffffff',
+                    border: '1px solid #102138',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+                    fontSize: '0.8rem', padding: '8px 10px'
+                  }}
+                >
+                  <Eye size={14} /> View All Data (Items, Sales, Khata, Staff)
+                </button>
                 <button
                   className="btn"
                   disabled={busyId === v.id}
@@ -945,6 +981,167 @@ export const SuperAdminDashboard: React.FC = () => {
                 {busyId === 'self-creds' ? 'Updating...' : 'Save Super-Admin Login'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Super-Admin Vendor Full Data Inspector Modal */}
+      {inspectVendor && (
+        <div
+          style={{
+            position: 'fixed', inset: 0, backgroundColor: 'rgba(16, 33, 56, 0.65)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px', zIndex: 1100
+          }}
+          onClick={() => setInspectVendor(null)}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff', borderRadius: '13px', width: '100%', maxWidth: '960px',
+              maxHeight: '88vh', display: 'flex', flexDirection: 'column', overflow: 'hidden',
+              border: '1px solid #DFE5EC', boxShadow: '0 24px 60px rgba(16, 33, 56, 0.25)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{
+              padding: '14px 20px', backgroundColor: '#102138', color: '#ffffff',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+            }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>
+                  {inspectVendor.name} — Full Store Inspector
+                </h3>
+                <div style={{ fontSize: '0.75rem', color: '#cbd5e1' }}>
+                  Schema: <code>{inspectVendor.dbTarget}</code> · Read-only Super-Admin view
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectVendor(null)}
+                style={{ border: 'none', background: 'transparent', color: '#ffffff', cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div style={{
+              display: 'flex', gap: '6px', flexWrap: 'wrap', padding: '10px 16px',
+              backgroundColor: '#F4F6F9', borderBottom: '1px solid #DFE5EC'
+            }}>
+              {([
+                ['products', 'Products'],
+                ['customers', 'Customers'],
+                ['suppliers', 'Suppliers'],
+                ['sales', 'Sales'],
+                ['purchases', 'Purchases'],
+                ['expenses', 'Expenses'],
+                ['users', 'Users'],
+              ] as const).map(([key, label]) => {
+                const count = inspectData?.[key]?.length ?? 0;
+                const active = inspectTab === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setInspectTab(key)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '8px',
+                      border: `1px solid ${active ? '#FF812B' : '#DFE5EC'}`,
+                      backgroundColor: active ? '#FF812B' : '#ffffff',
+                      color: active ? '#ffffff' : '#162840',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {label} ({count})
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ padding: '16px', overflow: 'auto', flex: 1 }}>
+              {inspectLoading ? (
+                <div style={{ textAlign: 'center', padding: '40px', color: '#63748A' }}>Loading store data...</div>
+              ) : !inspectData || (inspectData[inspectTab] || []).length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '40px', color: '#63748A' }}>No records in {inspectTab}.</div>
+              ) : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                    {inspectTab === 'products' && (
+                      <>
+                        <thead><tr><th style={{ padding: '8px', textAlign: 'left' }}>Name</th><th style={{ padding: '8px', textAlign: 'left' }}>SKU</th><th style={{ padding: '8px', textAlign: 'left' }}>Brand</th><th style={{ padding: '8px', textAlign: 'right' }}>Stock</th><th style={{ padding: '8px', textAlign: 'right' }}>Purchase</th><th style={{ padding: '8px', textAlign: 'right' }}>Sale</th></tr></thead>
+                        <tbody>
+                          {inspectData.products.map((p: any) => (
+                            <tr key={p.id}><td style={{ padding: '8px', fontWeight: 600 }}>{p.name}</td><td style={{ padding: '8px' }}><code>{p.sku}</code></td><td style={{ padding: '8px' }}>{p.brand}</td><td style={{ padding: '8px', textAlign: 'right' }}>{Number(p.currentStock)}</td><td style={{ padding: '8px', textAlign: 'right' }}>Rs. {Number(p.purchasePrice).toLocaleString()}</td><td style={{ padding: '8px', textAlign: 'right', fontWeight: 600 }}>Rs. {Number(p.salePrice).toLocaleString()}</td></tr>
+                          ))}
+                        </tbody>
+                      </>
+                    )}
+                    {inspectTab === 'customers' && (
+                      <>
+                        <thead><tr><th style={{ padding: '8px', textAlign: 'left' }}>Shop Name</th><th style={{ padding: '8px', textAlign: 'left' }}>Owner</th><th style={{ padding: '8px', textAlign: 'left' }}>Phone</th><th style={{ padding: '8px', textAlign: 'left' }}>Area</th><th style={{ padding: '8px', textAlign: 'right' }}>Balance</th></tr></thead>
+                        <tbody>
+                          {inspectData.customers.map((c: any) => (
+                            <tr key={c.id}><td style={{ padding: '8px', fontWeight: 600 }}>{c.shopName}</td><td style={{ padding: '8px' }}>{c.ownerName}</td><td style={{ padding: '8px' }}>{c.phone}</td><td style={{ padding: '8px' }}>{c.area}</td><td style={{ padding: '8px', textAlign: 'right', fontWeight: 600, color: Number(c.currentBalance) > 0 ? '#BF3735' : '#08795F' }}>Rs. {Number(c.currentBalance || 0).toLocaleString()}</td></tr>
+                          ))}
+                        </tbody>
+                      </>
+                    )}
+                    {inspectTab === 'suppliers' && (
+                      <>
+                        <thead><tr><th style={{ padding: '8px', textAlign: 'left' }}>Company</th><th style={{ padding: '8px', textAlign: 'left' }}>Contact</th><th style={{ padding: '8px', textAlign: 'left' }}>Phone</th><th style={{ padding: '8px', textAlign: 'right' }}>Balance</th></tr></thead>
+                        <tbody>
+                          {inspectData.suppliers.map((s: any) => (
+                            <tr key={s.id}><td style={{ padding: '8px', fontWeight: 600 }}>{s.companyName}</td><td style={{ padding: '8px' }}>{s.contactPerson}</td><td style={{ padding: '8px' }}>{s.phone}</td><td style={{ padding: '8px', textAlign: 'right', fontWeight: 600 }}>Rs. {Number(s.currentBalance || 0).toLocaleString()}</td></tr>
+                          ))}
+                        </tbody>
+                      </>
+                    )}
+                    {inspectTab === 'sales' && (
+                      <>
+                        <thead><tr><th style={{ padding: '8px', textAlign: 'left' }}>Invoice</th><th style={{ padding: '8px', textAlign: 'left' }}>Customer</th><th style={{ padding: '8px', textAlign: 'left' }}>Date</th><th style={{ padding: '8px', textAlign: 'right' }}>Total</th><th style={{ padding: '8px', textAlign: 'right' }}>Paid</th><th style={{ padding: '8px', textAlign: 'right' }}>Due</th></tr></thead>
+                        <tbody>
+                          {inspectData.sales.map((s: any) => (
+                            <tr key={s.id}><td style={{ padding: '8px' }}><code>{s.invoiceNumber}</code></td><td style={{ padding: '8px' }}>{s.customer?.shopName || s.customer?.ownerName || 'Walk-in'}</td><td style={{ padding: '8px' }}>{new Date(s.createdAt).toLocaleDateString()}</td><td style={{ padding: '8px', textAlign: 'right', fontWeight: 600 }}>Rs. {Number(s.netAmount || s.totalAmount || 0).toLocaleString()}</td><td style={{ padding: '8px', textAlign: 'right', color: '#08795F' }}>Rs. {Number(s.paidAmount || 0).toLocaleString()}</td><td style={{ padding: '8px', textAlign: 'right', color: Number(s.dueAmount || 0) > 0 ? '#BF3735' : '#63748A' }}>Rs. {Number(s.dueAmount || 0).toLocaleString()}</td></tr>
+                          ))}
+                        </tbody>
+                      </>
+                    )}
+                    {inspectTab === 'purchases' && (
+                      <>
+                        <thead><tr><th style={{ padding: '8px', textAlign: 'left' }}>Invoice</th><th style={{ padding: '8px', textAlign: 'left' }}>Supplier</th><th style={{ padding: '8px', textAlign: 'left' }}>Date</th><th style={{ padding: '8px', textAlign: 'right' }}>Total</th><th style={{ padding: '8px', textAlign: 'right' }}>Paid</th><th style={{ padding: '8px', textAlign: 'right' }}>Due</th></tr></thead>
+                        <tbody>
+                          {inspectData.purchases.map((p: any) => (
+                            <tr key={p.id}><td style={{ padding: '8px' }}><code>{p.invoiceNumber}</code></td><td style={{ padding: '8px' }}>{p.supplier?.companyName || '—'}</td><td style={{ padding: '8px' }}>{new Date(p.createdAt).toLocaleDateString()}</td><td style={{ padding: '8px', textAlign: 'right', fontWeight: 600 }}>Rs. {Number(p.totalAmount || 0).toLocaleString()}</td><td style={{ padding: '8px', textAlign: 'right', color: '#08795F' }}>Rs. {Number(p.paidAmount || 0).toLocaleString()}</td><td style={{ padding: '8px', textAlign: 'right', color: Number(p.dueAmount || 0) > 0 ? '#BF3735' : '#63748A' }}>Rs. {Number(p.dueAmount || 0).toLocaleString()}</td></tr>
+                          ))}
+                        </tbody>
+                      </>
+                    )}
+                    {inspectTab === 'expenses' && (
+                      <>
+                        <thead><tr><th style={{ padding: '8px', textAlign: 'left' }}>Category</th><th style={{ padding: '8px', textAlign: 'left' }}>Description</th><th style={{ padding: '8px', textAlign: 'left' }}>Method</th><th style={{ padding: '8px', textAlign: 'left' }}>Date</th><th style={{ padding: '8px', textAlign: 'right' }}>Amount</th></tr></thead>
+                        <tbody>
+                          {inspectData.expenses.map((e: any) => (
+                            <tr key={e.id}><td style={{ padding: '8px', fontWeight: 600 }}>{e.category}</td><td style={{ padding: '8px' }}>{e.description}</td><td style={{ padding: '8px' }}>{e.paymentMethod}</td><td style={{ padding: '8px' }}>{new Date(e.createdAt).toLocaleDateString()}</td><td style={{ padding: '8px', textAlign: 'right', fontWeight: 600, color: '#BF3735' }}>Rs. {Number(e.amount || 0).toLocaleString()}</td></tr>
+                          ))}
+                        </tbody>
+                      </>
+                    )}
+                    {inspectTab === 'users' && (
+                      <>
+                        <thead><tr><th style={{ padding: '8px', textAlign: 'left' }}>Username</th><th style={{ padding: '8px', textAlign: 'left' }}>Full Name</th><th style={{ padding: '8px', textAlign: 'left' }}>Phone</th><th style={{ padding: '8px', textAlign: 'left' }}>Role</th><th style={{ padding: '8px', textAlign: 'left' }}>Status</th></tr></thead>
+                        <tbody>
+                          {inspectData.users.map((u: any) => (
+                            <tr key={u.id}><td style={{ padding: '8px' }}><code>{u.username}</code></td><td style={{ padding: '8px', fontWeight: 600 }}>{u.fullName}</td><td style={{ padding: '8px' }}>{u.phone || '—'}</td><td style={{ padding: '8px' }}>{u.role}</td><td style={{ padding: '8px', color: u.isActive ? '#08795F' : '#BF3735', fontWeight: 700 }}>{u.isActive ? 'ACTIVE' : 'DISABLED'}</td></tr>
+                          ))}
+                        </tbody>
+                      </>
+                    )}
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
