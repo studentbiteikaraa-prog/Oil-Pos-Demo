@@ -30,11 +30,16 @@ import {
   Droplets,
   Check,
   CheckCircle,
-  Package
+  Package,
+  Plus
 } from 'lucide-react';
 import { exportStockAlertsPDF } from '../utils/stockAlertPdf';
+import { ExportDropdown } from '../components/ExportDropdown';
+import { useAuth } from '../context/AuthContext';
 
 export const AdminDashboard: React.FC = () => {
+  const { vendor, user } = useAuth();
+  const displayBrand = vendor?.name || user?.vendorName || 'Demo Oil Traders';
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [pendingDeliveries, setPendingDeliveries] = useState<any[]>([]);
@@ -125,78 +130,266 @@ export const AdminDashboard: React.FC = () => {
     recentSales: []
   };
 
+  // Build 7-day sales trend data from recentSales (clean SVG area/line chart)
+  const trendDays = (() => {
+    const days: { label: string; key: string; total: number }[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString('en-GB', { weekday: 'short' });
+      days.push({ label, key, total: 0 });
+    }
+    for (const s of (recentSales || [])) {
+      const k = String(s.createdAt || s.saleDate || '').slice(0, 10);
+      const slot = days.find((x) => x.key === k);
+      if (slot) slot.total += Number(s.netAmount || s.totalAmount || 0);
+    }
+    // Ensure today reflects KPI totalSales if recentSales list is partial
+    if (days.length > 0 && Number(today?.totalSales || 0) > days[days.length - 1].total) {
+      days[days.length - 1].total = Number(today.totalSales || 0);
+    }
+    return days;
+  })();
+  const maxTrend = Math.max(...trendDays.map((d) => d.total), 1000);
+  const counterTotal = Number(today?.counterSales || 0);
+  const vanTotal = Number(today?.vanSales || 0);
+  const channelSum = Math.max(counterTotal + vanTotal, 1);
+  const counterPct = Math.round((counterTotal / channelSum) * 100);
+  const vanPct = Math.round((vanTotal / channelSum) * 100);
+
   return (
-    <div>
-      {/* Professional Executive Enterprise Header */}
+    <div className="ws-page-wrap" style={{ padding: 0 }}>
+      {/* Clean Enterprise Business Overview Header */}
       <div style={{
-        background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-        border: '1px solid #334155',
-        borderRadius: '16px',
-        padding: '16px 18px',
-        marginBottom: '20px',
-        color: '#ffffff',
         display: 'flex',
-        alignItems: 'center',
         justifyContent: 'space-between',
+        alignItems: 'center',
         flexWrap: 'wrap',
-        gap: '14px',
-        boxShadow: '0 4px 20px -2px rgba(15, 23, 42, 0.4)',
-        position: 'relative'
+        gap: '12px',
+        marginBottom: '18px'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 240px' }}>
-          <div style={{
-            fontSize: '1.5rem',
-            backgroundColor: '#d97706',
-            color: '#fff',
-            borderRadius: '12px',
-            width: '46px',
-            height: '46px',
-            minWidth: '46px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontWeight: 800,
-            boxShadow: '0 4px 12px rgba(217, 119, 6, 0.35)'
-          }}>
-            <Droplets size={20} color="#ffffff" />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <h2 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0, color: '#f8fafc', lineHeight: 1.25 }}>
-                Demo Oil Traders
-              </h2>
-              <span className="badge badge-warning" style={{ fontWeight: 800, fontSize: '0.68rem', padding: '2px 6px' }}>ADMIN</span>
-            </div>
-            <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: '#94a3b8', fontWeight: 500, lineHeight: 1.3 }}>
-              Executive Control Dashboard — Okara Central Terminal
-            </p>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: '10px', width: 'auto' }}>
-          <button
-            onClick={fetchStats}
-            className="btn btn-primary"
-            style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', fontSize: '0.82rem' }}
-          >
-            <RefreshCw size={13} /> Refresh Live Data
-          </button>
-        </div>
-      </div>
-
-      {/* Title bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
-          <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
-            Executive Admin Control Center
-          </h1>
-          <p style={{ fontSize: '0.825rem', color: '#64748b', margin: '4px 0 0 0' }}>
-            Consolidated live KPIs: Cash register, udhar balances, gross margins, and inventory valuation.
+          <h1 className="ws-page-title">Business Overview</h1>
+          <p className="ws-page-subtitle">
+            {displayBrand} — Live sales, cash flow, credit balances, and inventory snapshot.
           </p>
         </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={fetchStats}
+            className="ws-btn-secondary"
+            title="Refresh live data"
+          >
+            <RefreshCw size={14} /> Refresh
+          </button>
+          <ExportDropdown
+            title={`${displayBrand} — Business Overview`}
+            subtitle={`Exported on ${new Date().toLocaleDateString('en-GB')}`}
+            fileName={`${displayBrand.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_overview`}
+            columns={[
+              { header: 'Metric', key: 'metric' },
+              { header: 'Amount (PKR)', key: 'value', align: 'right' },
+              { header: 'Notes', key: 'notes' },
+            ]}
+            rows={[
+              { metric: "Today's Total Sales", value: Number(today?.totalSales || 0).toLocaleString(), notes: `${today?.salesCount || 0} bills` },
+              { metric: 'Cash Received', value: Number(today?.cashReceived || 0).toLocaleString(), notes: 'Counter + Van cash' },
+              { metric: 'Credit Sales (Udhaar)', value: Number(today?.creditSales || 0).toLocaleString(), notes: 'Pending receivables' },
+              { metric: 'Net Profit', value: Number(today?.netProfit || 0).toLocaleString(), notes: `Expenses: Rs. ${Number(today?.totalExpenses || 0).toLocaleString()}` },
+              { metric: 'Counter Sales', value: counterTotal.toLocaleString(), notes: `${counterPct}% share` },
+              { metric: 'Van Sales', value: vanTotal.toLocaleString(), notes: `${vanPct}% share` },
+              { metric: 'Total Receivables', value: Number(overall?.customerReceivables || 0).toLocaleString(), notes: 'Customer khata' },
+              { metric: 'Total Payables', value: Number(overall?.supplierPayables || 0).toLocaleString(), notes: 'Supplier khata' },
+            ]}
+          />
+          <Link
+            to="/salesman"
+            className="btn btn-primary"
+            style={{
+              height: '36px',
+              padding: '0 14px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              textDecoration: 'none'
+            }}
+          >
+            <Plus size={15} /> New Sale
+          </Link>
+        </div>
       </div>
 
-      {/* TODAY'S KPI METRICS */}
+      {/* 4 Grouped Primary KPI Cards */}
+      <div className="ws-kpi-grid">
+        <div className="ws-kpi-card">
+          <div className="ws-kpi-label">
+            <span>Today's Sales</span>
+            <span className="ws-kpi-accent-dot" style={{ backgroundColor: '#FF812B' }} />
+          </div>
+          <div className="ws-kpi-value">Rs. {Number(today?.totalSales || 0).toLocaleString()}</div>
+          <div className="ws-kpi-meta">{today?.salesCount || 0} completed transactions</div>
+        </div>
+
+        <div className="ws-kpi-card">
+          <div className="ws-kpi-label">
+            <span>Cash Received</span>
+            <span className="ws-kpi-accent-dot" style={{ backgroundColor: '#08795F' }} />
+          </div>
+          <div className="ws-kpi-value" style={{ color: '#08795F' }}>
+            Rs. {Number(today?.cashReceived || 0).toLocaleString()}
+          </div>
+          <div className="ws-kpi-meta">Counter + Van cash collections</div>
+        </div>
+
+        <div className="ws-kpi-card">
+          <div className="ws-kpi-label">
+            <span>Credit Sales</span>
+            <span className="ws-kpi-accent-dot" style={{ backgroundColor: '#BF3735' }} />
+          </div>
+          <div className="ws-kpi-value" style={{ color: '#BF3735' }}>
+            Rs. {Number(today?.creditSales || 0).toLocaleString()}
+          </div>
+          <div className="ws-kpi-meta">Added to customer khata</div>
+        </div>
+
+        <div className="ws-kpi-card">
+          <div className="ws-kpi-label">
+            <span>Net Profit</span>
+            <span className="ws-kpi-accent-dot" style={{ backgroundColor: '#102138' }} />
+          </div>
+          <div className="ws-kpi-value">Rs. {Number(today?.netProfit || 0).toLocaleString()}</div>
+          <div className="ws-kpi-meta">
+            Gross: Rs. {Number(today?.grossProfit || 0).toLocaleString()} · Exp: Rs. {Number(today?.totalExpenses || 0).toLocaleString()}
+          </div>
+        </div>
+      </div>
+
+      {/* 2-Column Middle Row: 7-Day Sales Trend + Sales by Channel */}
+      <div className="ws-mid-grid">
+        <div className="ws-card" style={{ padding: '16px 18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: '#162840' }}>Sales trend</h3>
+              <div style={{ fontSize: '12px', color: '#63748A' }}>Last 7 days revenue (PKR)</div>
+            </div>
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#08795F', background: 'rgba(8,121,95,0.08)', padding: '3px 8px', borderRadius: '999px' }}>
+              Monthly: Rs. {Number(monthly?.sales || 0).toLocaleString()}
+            </span>
+          </div>
+          <svg viewBox="0 0 560 165" style={{ width: '100%', height: '165px', display: 'block' }} role="img" aria-label="7-day sales trend chart">
+            <defs>
+              <linearGradient id="wsSalesGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FF812B" stopOpacity="0.24" />
+                <stop offset="100%" stopColor="#FF812B" stopOpacity="0.01" />
+              </linearGradient>
+            </defs>
+            {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+              const y = 16 + t * 116;
+              return <line key={t} x1="12" x2="548" y1={y} y2={y} stroke="#EEF2F6" strokeWidth="1" />;
+            })}
+            {(() => {
+              const pts = trendDays.map((d, i) => {
+                const x = 28 + (i * (504 / Math.max(trendDays.length - 1, 1)));
+                const y = 132 - Math.round((d.total / maxTrend) * 110);
+                return { x, y, ...d };
+              });
+              const line = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
+              const area = `${line} L${pts[pts.length - 1].x},132 L${pts[0].x},132 Z`;
+              return (
+                <>
+                  <path d={area} fill="url(#wsSalesGrad)" />
+                  <path d={line} fill="none" stroke="#FF812B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                  {pts.map((p) => (
+                    <g key={p.key}>
+                      <circle cx={p.x} cy={p.y} r="4" fill="#FFFFFF" stroke="#FF812B" strokeWidth="2" />
+                      <text x={p.x} y="152" textAnchor="middle" fontSize="11" fill="#63748A">{p.label}</text>
+                    </g>
+                  ))}
+                </>
+              );
+            })()}
+          </svg>
+        </div>
+
+        <div className="ws-card" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: '#162840' }}>Sales by channel</h3>
+            <div style={{ fontSize: '12px', color: '#63748A' }}>Today's Counter vs Van distribution</div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: 600 }}>
+              <span style={{ color: '#162840' }}>Counter Sales ({today?.counterSalesCount || 0})</span>
+              <span className="ws-num">Rs. {counterTotal.toLocaleString()} · {counterPct}%</span>
+            </div>
+            <div className="ws-progress-track">
+              <div className="ws-progress-fill" style={{ width: `${counterPct}%`, backgroundColor: '#102138' }} />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: 600 }}>
+              <span style={{ color: '#162840' }}>Van Sales ({today?.vanSalesCount || 0})</span>
+              <span className="ws-num">Rs. {vanTotal.toLocaleString()} · {vanPct}%</span>
+            </div>
+            <div className="ws-progress-track">
+              <div className="ws-progress-fill" style={{ width: `${vanPct}%`, backgroundColor: '#FF812B' }} />
+            </div>
+          </div>
+
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            marginTop: 'auto',
+            paddingTop: '10px',
+            borderTop: '1px solid #EEF2F6'
+          }}>
+            <Link
+              to="/products?filter=low-stock"
+              style={{
+                textDecoration: 'none',
+                background: '#F8FAFC',
+                border: '1px solid #DFE5EC',
+                borderRadius: '8px',
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px'
+              }}
+            >
+              <span style={{ fontSize: '11px', color: '#63748A', fontWeight: 600 }}>Low / Out Stock</span>
+              <span style={{ fontSize: '15px', fontWeight: 700, color: '#BF3735' }} className="ws-num">
+                {Number(alerts?.lowStockCount || 0) + Number(alerts?.outOfStockCount || 0)} items
+              </span>
+            </Link>
+            <Link
+              to="/deliveries"
+              style={{
+                textDecoration: 'none',
+                background: '#F8FAFC',
+                border: '1px solid #DFE5EC',
+                borderRadius: '8px',
+                padding: '8px 10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px'
+              }}
+            >
+              <span style={{ fontSize: '11px', color: '#63748A', fontWeight: 600 }}>Pending Deliveries</span>
+              <span style={{ fontSize: '15px', fontWeight: 700, color: '#102138' }} className="ws-num">
+                {pendingDeliveries.length} orders
+              </span>
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* Detailed KPI Breakdown (existing modules preserved below) */}
       <div className="stat-grid">
         <div className="stat-card amber">
           <div className="stat-label">Today's Total Sales</div>

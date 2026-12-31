@@ -30,7 +30,8 @@ import {
   VolumeX,
   PanelLeftClose,
   PanelLeftOpen,
-  ChevronRight
+  ChevronRight,
+  Search
 } from 'lucide-react';
 import { initGlobalAudioListeners, isSoundEnabled, toggleSound } from '../utils/soundEffects';
 
@@ -49,6 +50,71 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const location = useLocation();
 
   const [soundActive, setSoundActive] = useState<boolean>(isSoundEnabled());
+  const [globalQuery, setGlobalQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchHits, setSearchHits] = useState<{ products: any[]; customers: any[] }>({ products: [], customers: [] });
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setSearchOpen(true);
+      } else if (e.key === 'Escape') {
+        setSearchOpen(false);
+      }
+    };
+    const onClick = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onClick);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onClick);
+    };
+  }, []);
+
+  useEffect(() => {
+    const q = globalQuery.trim();
+    if (q.length < 2) {
+      setSearchHits({ products: [], customers: [] });
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const [pRes, cRes] = await Promise.allSettled([
+          api.get(`/products?search=${encodeURIComponent(q)}&limit=5`),
+          api.get(`/partners/customers?search=${encodeURIComponent(q)}&limit=5`),
+        ]);
+        setSearchHits({
+          products: pRes.status === 'fulfilled' ? (pRes.value.data?.products || []).slice(0, 5) : [],
+          customers: cRes.status === 'fulfilled' ? (cRes.value.data?.customers || []).slice(0, 5) : [],
+        });
+      } catch {
+        // ignore search errors
+      }
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [globalQuery]);
+
+  const QUICK_MODULES = [
+    { label: 'Dashboard', path: '/admin' },
+    { label: 'Sales & POS', path: '/salesman' },
+    { label: 'Sales List', path: '/sales' },
+    { label: 'Products & Inventory', path: '/products' },
+    { label: 'Purchases', path: '/purchases' },
+    { label: 'Customers & Suppliers', path: '/partners' },
+    { label: 'Ledgers (Khata)', path: '/ledgers' },
+    { label: 'Expenses', path: '/expenses' },
+    { label: 'Delivery Management', path: '/deliveries' },
+    { label: 'Reports & P&L', path: '/reports' },
+    { label: 'Settings', path: '/settings' },
+  ].filter((m) => !globalQuery.trim() || m.label.toLowerCase().includes(globalQuery.trim().toLowerCase()));
 
   useEffect(() => {
     initGlobalAudioListeners();
@@ -156,16 +222,16 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const navItemStyle = ({ isActive }: { isActive: boolean }) => ({
     display: 'flex',
     alignItems: 'center',
-    gap: '12px',
-    padding: '11px 16px',
-    borderRadius: '10px',
+    gap: '10px',
+    padding: '9px 12px',
+    borderRadius: '8px',
     textDecoration: 'none',
-    fontSize: '0.875rem',
-    fontWeight: 600,
-    color: isActive ? '#ffffff' : '#94a3b8',
-    backgroundColor: isActive ? '#d97706' : 'transparent',
-    transition: 'all 0.15s ease',
-    marginBottom: '4px',
+    fontSize: '0.84rem',
+    fontWeight: isActive ? 700 : 500,
+    color: isActive ? '#ffffff' : '#B9C6D8',
+    backgroundColor: isActive ? '#FF812B' : 'transparent',
+    transition: 'all 0.14s ease',
+    marginBottom: '2px',
   });
 
   return (
@@ -660,6 +726,88 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            {/* Universal Search Bar (Ctrl+K) */}
+            <div className="ws-search-wrap" ref={searchBoxRef} style={{ width: '240px', maxWidth: '34vw' }}>
+              <Search size={14} color="#63748A" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+              <input
+                ref={searchInputRef}
+                type="text"
+                className="ws-search-input"
+                value={globalQuery}
+                onFocus={() => setSearchOpen(true)}
+                onChange={(e) => {
+                  setGlobalQuery(e.target.value);
+                  setSearchOpen(true);
+                }}
+                placeholder="Search products, parties..."
+              />
+              <span className="ws-search-kbd">Ctrl K</span>
+              {searchOpen && (globalQuery.trim().length > 0 || QUICK_MODULES.length > 0) && (
+                <div className="ws-search-results">
+                  {QUICK_MODULES.length > 0 && (
+                    <>
+                      <div className="ws-search-group-label">Pages</div>
+                      {QUICK_MODULES.slice(0, 5).map((m) => (
+                        <button
+                          key={m.path}
+                          type="button"
+                          className="ws-search-item"
+                          onClick={() => {
+                            setSearchOpen(false);
+                            setGlobalQuery('');
+                            navigate(m.path);
+                          }}
+                        >
+                          <span>{m.label}</span>
+                          <span style={{ fontSize: '11px', color: '#8A99AC' }}>Go →</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  {searchHits.products.length > 0 && (
+                    <>
+                      <div className="ws-search-group-label">Products</div>
+                      {searchHits.products.map((p: any) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className="ws-search-item"
+                          onClick={() => {
+                            setSearchOpen(false);
+                            setGlobalQuery('');
+                            navigate(`/products?search=${encodeURIComponent(p.sku || p.name)}`);
+                          }}
+                        >
+                          <span>{p.name}</span>
+                          <span style={{ fontSize: '11px', color: '#08795F', fontWeight: 600 }}>Rs.{Number(p.salePrice || 0).toLocaleString()}</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  {searchHits.customers.length > 0 && (
+                    <>
+                      <div className="ws-search-group-label">Customers</div>
+                      {searchHits.customers.map((c: any) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className="ws-search-item"
+                          onClick={() => {
+                            setSearchOpen(false);
+                            setGlobalQuery('');
+                            navigate(`/partners?search=${encodeURIComponent(c.shopName || c.ownerName || '')}`);
+                          }}
+                        >
+                          <span>{c.shopName || c.ownerName}</span>
+                          <span style={{ fontSize: '11px', color: '#63748A' }}>{c.phone || ''}</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
             {/* Audio Feedback Controller */}
             <button
               type="button"
